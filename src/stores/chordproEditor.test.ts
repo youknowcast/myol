@@ -151,4 +151,69 @@ describe('chordproEditor store', () => {
 		expect(reparsed.document!.title).toBe('Saved')
 		expect(JSON.parse(JSON.stringify(grid(reparsed, 0)))).toEqual(gridBefore)
 	})
+
+	it('undoes and redoes a measure edit', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		expect(store.canUndo).toBe(false)
+
+		store.setCellValue(0, 0, 0, 'Em')
+		expect(store.canUndo).toBe(true)
+		expect(grid(store, 0).measures[0]!.cells[0]).toEqual({ type: 'chord', value: 'Em' })
+
+		store.undo()
+		expect(grid(store, 0).measures[0]!.cells[0]).toEqual({ type: 'chord', value: 'G' })
+		expect(store.canRedo).toBe(true)
+
+		store.redo()
+		expect(grid(store, 0).measures[0]!.cells[0]).toEqual({ type: 'chord', value: 'Em' })
+		expect(store.canRedo).toBe(false)
+	})
+
+	it('does not record history for a no-op action', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		store.deleteMeasure(0, 99)
+		store.setCellValue(0, 0, 0, '   ')
+		expect(store.canUndo).toBe(false)
+	})
+
+	it('undoes a cross-section cell move in one step', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		store.moveCell({
+			fromSectionIndex: 0,
+			toSectionIndex: 1,
+			fromMeasureIndex: 0,
+			toMeasureIndex: 0,
+			sourceCellIndex: 0,
+			newIndex: 1
+		})
+		expect(grid(store, 0).measures[0]!.cells.map(c => c.type)).toEqual(['empty'])
+		store.undo()
+		expect(grid(store, 0).measures[0]!.cells.map(c => c.type)).toEqual(['chord', 'empty'])
+		expect(grid(store, 1).measures[0]!.cells.map(c => c.type)).toEqual(['chord', 'empty'])
+	})
+
+	it('clears history when a document is loaded', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		store.addMeasure(0, 'end', null)
+		expect(store.canUndo).toBe(true)
+		store.loadDocument(CONTENT)
+		expect(store.canUndo).toBe(false)
+		expect(store.canRedo).toBe(false)
+	})
+
+	it('splits and merges measures through the store', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		const before = grid(store, 0).measures.length
+		store.splitMeasure(0, 0, 1)
+		expect(grid(store, 0).measures.length).toBe(before + 1)
+		store.mergeMeasures(0, 0)
+		expect(grid(store, 0).measures.length).toBe(before)
+		store.undo()
+		expect(grid(store, 0).measures.length).toBe(before + 1)
+	})
 })
