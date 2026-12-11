@@ -1,39 +1,64 @@
 import { describe, it, expect } from 'vitest'
-import { distribute, convertRows, splitSections, convertSheetToChordPro } from './converter.js'
+import {
+  normalizeChord,
+  estimateKey,
+  rowToLine,
+  convertRows,
+  splitSections,
+  convertSheetToChordPro
+} from './converter.js'
 import { parseChordPro } from '@/lib/chordpro/parser'
+import { serializeSongLine } from '@/lib/chordpro/lines'
 import sheet from './fixtures/ufret-sample-sheet.json'
 
-describe('distribute', () => {
-  it('splits evenly when weights are equal', () => {
-    expect(distribute([1, 1], 4)).toEqual([2, 2])
+describe('normalizeChord', () => {
+  it('rewrites accidentals and full-width characters to half-width', () => {
+    expect(normalizeChord('C♯m7')).toBe('C#m7')
+    expect(normalizeChord('D♭')).toBe('Db')
+    expect(normalizeChord('Ｆ＃')).toBe('F#')
   })
 
-  it('gives the remainder to the largest fractional share', () => {
-    // さし(2) すせ(2) そたちつ(4) -> F | C | G | G
-    expect(distribute([2, 2, 4], 4)).toEqual([1, 1, 2])
+  it('rewrites no-chord notation to the empty cell glyph', () => {
+    expect(normalizeChord('N.C.')).toBe('/')
+    expect(normalizeChord('N.C')).toBe('/')
+    expect(normalizeChord('NC')).toBe('/')
+    expect(normalizeChord('Ｎ.Ｃ.')).toBe('/')
   })
 
-  it('splits 4:3 into two and two', () => {
-    // てとなに(4) ぬねの(3) -> F | F | G | G
-    expect(distribute([4, 3], 4)).toEqual([2, 2])
+  it('drops spaces around the slash of a slash chord', () => {
+    expect(normalizeChord('C / E')).toBe('C/E')
+    expect(normalizeChord('C／E')).toBe('C/E')
   })
 
-  it('guarantees at least one measure per chord', () => {
-    expect(distribute([1, 100], 4)).toEqual([1, 3])
+  it('rewrites half-diminished symbols', () => {
+    expect(normalizeChord('Cø7')).toBe('Cm7b5')
+    expect(normalizeChord('C½')).toBe('Cm7b5')
+    expect(normalizeChord('CΔ7')).toBe('Cmaj7')
   })
 
-  it('returns one measure each when there are at least as many weights as measures', () => {
-    expect(distribute([1, 1, 1, 1], 4)).toEqual([1, 1, 1, 1])
-    expect(distribute([5, 1, 1, 1, 1], 4)).toEqual([1, 1, 1, 1, 1])
+  it('returns an empty string for an absent chord', () => {
+    expect(normalizeChord(null)).toBe('')
+    expect(normalizeChord('   ')).toBe('')
+  })
+})
+
+describe('estimateKey', () => {
+  it('picks the major key of a I-IV-V-I progression', () => {
+    expect(estimateKey(['C', 'F', 'G', 'C'])).toBe('C')
+    expect(estimateKey(['G', 'C', 'D7', 'G'])).toBe('G')
   })
 
-  it('returns an empty array for no weights', () => {
-    expect(distribute([], 4)).toEqual([])
+  it('picks the minor key when the progression resolves to the minor tonic', () => {
+    expect(estimateKey(['Am', 'Dm', 'E7', 'Am'])).toBe('Am')
   })
 
-  it('always sums to the requested total', () => {
-    expect(distribute([3, 1], 4).reduce((a, b) => a + b, 0)).toBe(4)
-    expect(distribute([1, 2, 3], 8).reduce((a, b) => a + b, 0)).toBe(8)
+  it('ignores no-chord cells', () => {
+    expect(estimateKey(['/', 'G', 'C', '/', 'G'])).toBe('G')
+  })
+
+  it('returns null when there is nothing to read', () => {
+    expect(estimateKey([])).toBeNull()
+    expect(estimateKey(['/'])).toBeNull()
   })
 })
 
@@ -41,103 +66,51 @@ const row = (...cells) => ({
   cells: cells.map(([chord, text]) => ({ chord, text }))
 })
 
-describe('convertRows', () => {
-  it('maps one chord to one measure when the row is already full', () => {
-    const result = convertRows([row(['C', 'あい'], ['G', 'うえお'], ['Am', 'かきくけ'], ['Em7', 'こ'])], 4)
-    expect(result).toEqual([
-      {
-        hasLyrics: true,
-        measures: [
-          { chord: 'C', hint: 'あい' },
-          { chord: 'G', hint: 'うえお' },
-          { chord: 'Am', hint: 'かきくけ' },
-          { chord: 'Em7', hint: 'こ' }
-        ]
-      }
-    ])
+describe('rowToLine', () => {
+  it('puts each chord on the character that follows it', () => {
+    expect(rowToLine(row(['C', 'あい'], ['G', 'うえお']))).toBe('[C]あい[G]うえお')
   })
 
-  it('pads a short lyric row to measuresPerRow by character count', () => {
-    const result = convertRows([row(['F', 'さし'], ['C', 'すせ'], ['G', 'そたちつ'])], 4)
-    expect(result[0].measures).toEqual([
-      { chord: 'F', hint: 'さし' },
-      { chord: 'C', hint: 'すせ' },
-      { chord: 'G', hint: 'そたちつ' },
-      { chord: 'G', hint: '' }
-    ])
+  it('keeps a leading chordless fragment before the first chord', () => {
+    expect(rowToLine(row([null, 'め'], ['F', 'もやゆ']))).toBe('め[F]もやゆ')
   })
 
-  it('keeps one chord per measure for a short row without lyrics', () => {
-    const result = convertRows([row(['A#', ''], ['F', ''], ['C', ''])], 4)
-    expect(result[0].hasLyrics).toBe(false)
-    expect(result[0].measures).toEqual([
-      { chord: 'A#', hint: '' },
-      { chord: 'F', hint: '' },
-      { chord: 'C', hint: '' }
-    ])
+  it('keeps an empty chord cell as a bare chord marker', () => {
+    expect(rowToLine(row(['C', ''], ['G', '']))).toBe('[C][G]')
   })
 
-  it('keeps every chord when the row has more chords than measuresPerRow', () => {
-    const result = convertRows([row(['A#', ''], ['F', ''], ['G', ''], ['Am', ''], ['G/B', ''], ['E', ''])], 4)
-    expect(result[0].measures.map(m => m.chord)).toEqual(['A#', 'F', 'G', 'Am', 'G/B', 'E'])
-  })
-
-  it('merges a leading chordless cell into the previous row last measure', () => {
-    const result = convertRows(
-      [
-        row(['Am', 'はひ'], ['Em7', 'ふへほ'], ['Am', 'まみ'], ['Em7', 'む']),
-        row([null, 'め'], ['F', 'もやゆ'], ['G', 'よら'], ['Csus4', 'りる'], ['C', 'れろ'])
-      ],
-      4
-    )
-    expect(result[0].measures[3]).toEqual({ chord: 'Em7', hint: 'むめ' })
-    expect(result[1].measures.map(m => m.chord)).toEqual(['F', 'G', 'Csus4', 'C'])
-  })
-
-  it('appends a mid-row chordless cell to the preceding chord in the same row', () => {
-    const result = convertRows([row(['C', 'あ'], [null, 'い'], ['G', 'う'], ['Am', 'え'], ['F', 'お'])], 4)
-    expect(result[0].measures).toEqual([
-      { chord: 'C', hint: 'あい' },
-      { chord: 'G', hint: 'う' },
-      { chord: 'Am', hint: 'え' },
-      { chord: 'F', hint: 'お' }
-    ])
-  })
-
-  it('drops rows that have no chord at all', () => {
-    expect(convertRows([row([null, ''], [null, ''])], 4)).toEqual([])
-  })
-
-  it('drops a leading chordless cell when there is no previous row', () => {
-    const result = convertRows([row([null, 'め'], ['F', 'もやゆ'], ['G', 'よら'], ['C', 'れろ'])], 4)
-    expect(result).toHaveLength(1)
-    expect(result[0].measures[0]).toEqual({ chord: 'F', hint: 'もやゆ' })
-  })
-
-  it('attaches a leading chordless cell to the previous row last measure even when that measure is a padding repeat', () => {
-    const result = convertRows(
-      [
-        row(['F', 'さし'], ['C', 'すせ'], ['G', 'そたちつ']),
-        row([null, 'な'], ['Am', 'に'], ['G', 'ぬ'], ['F', 'ねの'])
-      ],
-      4
-    )
-    // The first row has 3 chords but measuresPerRow is 4, so distribute([2,2,4], 4) = [1,1,2]
-    // gives measures [F:'さし', C:'すせ', G:'そたちつ', G:''] where the last G is a padding repeat.
-    // The second row's leading chordless cell 'な' should be appended to the LAST measure,
-    // which is the padding repeat G. This is correct because the lyric is still being sung
-    // under that chord, so it belongs at the end of the chord's span.
-    expect(result[0].measures).toEqual([
-      { chord: 'F', hint: 'さし' },
-      { chord: 'C', hint: 'すせ' },
-      { chord: 'G', hint: 'そたちつ' },
-      { chord: 'G', hint: 'な' }
-    ])
+  it('escapes characters that would become line syntax', () => {
+    expect(rowToLine(row(['C', 'a|b [c] {d}']))).toBe('[C]a｜b ［c］ ｛d｝')
   })
 })
 
-const lyricRow = () => ({ measures: [{ chord: 'C', hint: 'あ' }], hasLyrics: true })
-const instrumentalRow = () => ({ measures: [{ chord: 'F', hint: '' }], hasLyrics: false })
+describe('convertRows', () => {
+  it('keeps one entry per ufret row', () => {
+    const result = convertRows([row(['C', 'あ'], ['G', 'い']), row(['Am', 'う'], ['F', 'え'])])
+    expect(result.map(entry => entry.line)).toEqual(['[C]あ[G]い', '[Am]う[F]え'])
+  })
+
+  it('merges a row without chords into the previous line', () => {
+    const result = convertRows([row(['C', 'あ'], ['G', 'い']), row([null, 'うえ'])])
+    expect(result).toEqual([{ line: '[C]あ[G]い' + 'うえ', hasLyrics: true }])
+  })
+
+  it('drops a leading row with no chords and no previous line', () => {
+    expect(convertRows([row([null, 'め']), row(['F', 'も'])])).toEqual([{ line: '[F]も', hasLyrics: true }])
+  })
+
+  it('marks instrumental rows as having no lyrics', () => {
+    const result = convertRows([row(['C', ''], ['G', ''])])
+    expect(result[0].hasLyrics).toBe(false)
+  })
+
+  it('drops empty rows', () => {
+    expect(convertRows([row([null, ''], [null, '   '])])).toEqual([])
+  })
+})
+
+const lyricRow = (line = '[C]あ') => ({ line, hasLyrics: true })
+const instrumentalRow = (line = '[F]') => ({ line, hasLyrics: false })
 
 describe('splitSections', () => {
   it('labels a leading instrumental block as Intro and a trailing one as Outro', () => {
@@ -202,31 +175,24 @@ describe('convertSheetToChordPro', () => {
     expect(convertSheetToChordPro({ title: 'T', artist: 'A', capoOffset: 2, rows: [] })).not.toContain('{capo:')
   })
 
-  it('escapes a pipe in the lyrics so it cannot break the hint separator', () => {
-    const text = convertSheetToChordPro({
-      title: 'T',
-      artist: 'A',
-      capoOffset: null,
-      rows: [{ cells: [{ chord: 'C', text: 'a|b' }, { chord: 'G', text: 'c' }, { chord: 'F', text: 'd' }, { chord: 'D', text: 'e' }] }]
-    })
-    expect(text).toContain('{lyrics_hint: a｜b | c | d | e}')
+  it('estimates the key from the chords and emits it as metadata', () => {
+    const rows = [row(['G', 'a'], ['C', 'b']), row(['D7', 'c'], ['G', 'd'])]
+    expect(convertSheetToChordPro({ title: 'T', artist: 'A', capoOffset: null, rows })).toContain('{key: G}')
   })
 
-  it('escapes braces in a lyrics hint so the directive still matches and the row is not corrupted', () => {
-    const text = convertSheetToChordPro({
-      title: 'T',
-      artist: 'A',
-      capoOffset: null,
-      rows: [{ cells: [{ chord: 'C', text: 'a}b' }, { chord: 'G', text: 'c' }, { chord: 'F', text: 'd' }, { chord: 'D', text: 'e' }] }]
-    })
-    expect(text).toContain('{lyrics_hint: a｝b | c | d | e}')
+  it('writes line sections instead of a measure grid', () => {
+    const rows = [row(['C', 'あい'], ['Am', 'うえお'], ['F', 'かきくけ'], ['G', 'こ'])]
+    const text = convertSheetToChordPro({ title: 'T', artist: 'A', capoOffset: null, rows })
+    expect(text).toContain('{start_of_lines label="Verse 1"}')
+    expect(text).toContain('[C]あい[Am]うえお[F]かきくけ[G]こ')
+    expect(text).not.toContain('{start_of_grid')
+    expect(text).not.toContain('{lyrics_hint')
+    expect(text).not.toMatch(/^\| /m)
+  })
 
-    const parsed = parseChordPro(text)
-    const grid = parsed.sections.find(section => section.content.kind === 'grid')
-    // The directive must still match {([^}]+)} - if the unescaped `}` broke it, this would
-    // instead be parsed as a grid row with a chord cell literally named "{lyrics_hint:".
-    expect(grid.content.measures.map(measure => measure.cells[0].value)).toEqual(['C', 'G', 'F', 'D'])
-    expect(grid.content.measures[0].lyricsHint).toBe('a｝b')
+  it('escapes a pipe in the lyrics so it cannot break the line', () => {
+    const rows = [row(['C', 'a|b'], ['G', 'c'])]
+    expect(convertSheetToChordPro({ title: 'T', artist: 'A', capoOffset: null, rows })).toContain('[C]a｜b[G]c')
   })
 
   it('escapes braces in the title so it does not corrupt the title directive', () => {
@@ -239,35 +205,13 @@ describe('convertSheetToChordPro', () => {
     expect(parsed.title).toBe('A｝B')
   })
 
-  it('derives measuresPerRow from the time signature', () => {
-    const rows = [{ cells: [{ chord: 'C', text: 'あ' }, { chord: 'G', text: 'い' }] }]
-    const text = convertSheetToChordPro({ title: 'T', artist: 'A', capoOffset: null, rows }, { time: '3/4' })
-    expect(text).toContain('{time: 3/4}')
-    expect(text).toContain('| C | C | G |')
-  })
-
-  it('falls back to 4 measures per row when the time numerator is non-numeric, instead of silently dropping the row', () => {
-    const rows = [{ cells: [{ chord: 'C', text: 'あ' }, { chord: 'G', text: 'い' }] }]
-    const text = convertSheetToChordPro({ title: 'T', artist: 'A', capoOffset: null, rows }, { time: 'x/4' })
-    expect(text).toContain('{time: x/4}')
-    expect(text).not.toContain('| |')
-    expect(text).toContain('| C | C | G | G |')
-  })
-
-  it('falls back to 4 measures per row when the time is an empty string, instead of silently dropping the row', () => {
-    const rows = [{ cells: [{ chord: 'C', text: 'あ' }, { chord: 'G', text: 'い' }] }]
-    const text = convertSheetToChordPro({ title: 'T', artist: 'A', capoOffset: null, rows }, { time: '' })
-    expect(text).not.toContain('| |')
-    expect(text).toContain('| C | C | G | G |')
-  })
-
   it('matches the ChordPro snapshot generated from the sample ufret fixture', () => {
     expect(convertSheetToChordPro(sheet)).toMatchSnapshot()
   })
 
   it('converts the sample ufret sheet into the expected section structure', () => {
     const text = convertSheetToChordPro(sheet)
-    const labels = [...text.matchAll(/\{start_of_grid label="([^"]+)"\}/g)].map(m => m[1])
+    const labels = [...text.matchAll(/\{start_of_lines label="([^"]+)"\}/g)].map(m => m[1])
     expect(labels).toEqual([
       'Intro',
       'Verse 1',
@@ -279,15 +223,7 @@ describe('convertSheetToChordPro', () => {
     ])
   })
 
-  it('pads short lyric rows of the sample sheet to four measures', () => {
-    const text = convertSheetToChordPro(sheet)
-    // さし(2) すせ(2) そたちつ(4) -> 1:1:2
-    expect(text).toContain('| F | C | G | G |')
-    // てとなに(4) ぬねの(3) -> 2:2
-    expect(text).toContain('| F | F | G | G |')
-  })
-
-  it('produces ChordPro that myol can parse back', () => {
+  it('produces ChordPro that myol can parse back with the lyric positions intact', () => {
     const parsed = parseChordPro(convertSheetToChordPro(sheet))
 
     expect(parsed.title).toBe('サンプルソング')
@@ -299,22 +235,17 @@ describe('convertSheetToChordPro', () => {
     const grids = parsed.sections.filter(section => section.content.kind === 'grid')
     expect(grids).toHaveLength(7)
     expect(grids[0].label).toBe('Intro')
-    expect(grids[0].content.measures.map(measure => measure.cells[0].value)).toEqual([
-      'C', 'Am', 'F', 'G', 'C', 'Am', 'Dm7', 'G7'
-    ])
 
     const verse1 = grids[1]
     expect(verse1.label).toBe('Verse 1')
-    expect(verse1.content.measures.slice(0, 4).map(measure => measure.lyricsHint)).toEqual([
-      'あい', 'うえお', 'かきくけ', 'こ'
+    const lineTexts = verse1.content.lines?.map(serializeSongLine)
+    expect(lineTexts?.slice(0, 6)).toEqual([
+      '[C]あい[Am]うえお[F]かきくけ[G]こ',
+      '[F]さし[C]すせ[G]そたちつ',
+      '[F]てとなに[G]ぬねの',
+      '[Am]はひ[Em7]ふへほ[Am]まみ[Em7]む',
+      'め[F]もやゆ[G]よら[Csus4]りる[C]れろ',
+      '[C]わをん[G/B]あ[Am]いう[Em7]えお'
     ])
-
-    // 全小節がちょうど 1 セル (= 小節いっぱいのコード) であること
-    for (const grid of grids) {
-      for (const measure of grid.content.measures) {
-        expect(measure.cells).toHaveLength(1)
-        expect(measure.cells[0].type).toBe('chord')
-      }
-    }
   })
 })
