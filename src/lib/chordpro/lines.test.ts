@@ -197,4 +197,15 @@ describe('measuresToLines', () => {
 		const derived = linesToMeasures(measuresToLines(measures), 4).measures
 		expect(stripEmptyCells(derived)).toEqual(measures)
 	})
+
+	it('keeps an empty-cells measure as a placeholder beat', () => {
+		const measures: Measure[] = [
+			{ cells: [{ type: 'chord', value: 'C' }] },
+			{ cells: [] },
+			{ cells: [{ type: 'chord', value: 'G' }] }
+		]
+		const derived = linesToMeasures(measuresToLines(measures), 4).measures
+		expect(derived.length).toBe(3)
+		expect(derived[1]!.cells).toEqual([{ type: 'empty' }])
+	})
 })

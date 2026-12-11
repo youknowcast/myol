@@ -320,7 +320,9 @@ export function measuresToLines(measures: Measure[], measuresPerLine = MEASURES_
 
 			const cells = measure.lyricsHint
 				? measure.cells.filter(cell => cell.type !== 'empty')
-				: measure.cells
+				: measure.cells.length > 0
+					? measure.cells
+					: [{ type: 'empty' as const }]
 			for (const cell of cells) tokens.push({ kind: 'cell', cell: { ...cell } })
 			if (measure.lyricsHint) tokens.push({ kind: 'text', text: measure.lyricsHint })
 		})
