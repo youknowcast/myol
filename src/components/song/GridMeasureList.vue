@@ -22,6 +22,9 @@ interface Emits {
   (e: 'copy'): void
   (e: 'swap', value: 'left' | 'right'): void
   (e: 'merge', direction: 'left' | 'right', sourceIndex: number): void
+  (e: 'split-at', measureIndex: number, cellIndex: number): void
+  (e: 'split'): void
+  (e: 'merge-next'): void
   (e: 'delete-measure'): void
   (e: 'delete-lyrics'): void
   (e: 'delete-chords'): void
@@ -104,6 +107,9 @@ onUnmounted(() => {
         @copy="() => emit('copy')"
         @swap="(direction) => emit('swap', direction)"
         @merge="(direction, sourceIndex) => emit('merge', direction, sourceIndex)"
+        @split-at="(cellIndex) => emit('split-at', measureIndex, cellIndex)"
+        @split="() => emit('split')"
+        @merge-next="() => emit('merge-next')"
         @delete-measure="() => emit('delete-measure')"
         @delete-lyrics="() => emit('delete-lyrics')"
         @delete-chords="() => emit('delete-chords')"

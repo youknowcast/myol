@@ -72,6 +72,7 @@ export function useSortableGrid(options: UseSortableGridOptions) {
 				chosenClass: 'cell-chosen',
 				dragClass: 'cell-drag',
 				group: 'cells',
+				draggable: '.editable-cell',
 				filter: '.cell-empty',
 				preventOnFilter: false,
 				onEnd: (evt: SortableEvent) => {

@@ -61,6 +61,91 @@ export function clearLyrics(measures: Measure[], measureIndex: number): Measure[
 	return next
 }
 
+function splitLyricsHint(
+	text: string | undefined,
+	ratio: number
+): { left?: string; right?: string } {
+	const trimmed = text?.trim()
+	if (!trimmed) return {}
+	if (ratio <= 0) return { right: trimmed }
+	if (ratio >= 1) return { left: trimmed }
+
+	const target = Math.round(trimmed.length * ratio)
+	const before = trimmed.lastIndexOf(' ', target)
+	const after = trimmed.indexOf(' ', target)
+	const boundary = [before, after]
+		.filter(index => index >= 0)
+		.sort((a, b) => Math.abs(a - target) - Math.abs(b - target))[0]
+	if (boundary === undefined && !/[^\p{ASCII}]/u.test(trimmed)) {
+		return { left: trimmed }
+	}
+	const index = boundary ?? target
+	const left = trimmed.slice(0, index).trim()
+	const right = trimmed.slice(index).trim()
+	return { left: left || undefined, right: right || undefined }
+}
+
+/**
+ * 小節を atCellIndex の直前で 2 つに割る。小節線を置く操作。
+ * 歌詞はセル数の比で近い空白に寄せて分ける。
+ */
+export function splitMeasure(
+	measures: Measure[],
+	measureIndex: number,
+	atCellIndex: number
+): Measure[] {
+	const next = cloneMeasures(measures)
+	const target = next[measureIndex]
+	if (!target) return next
+	const cellCount = target.cells.length
+	const splitAt = Math.min(Math.max(atCellIndex, 1), Math.max(cellCount, 1))
+	const ratio = cellCount === 0 ? 0 : splitAt / cellCount
+	const lyrics = splitLyricsHint(target.lyricsHint, ratio)
+	const leftCells = target.cells.slice(0, splitAt)
+	const rightCells = target.cells.slice(splitAt)
+	next.splice(measureIndex, 1,
+		{
+			...target,
+			cells: leftCells.length > 0 ? leftCells : [{ type: 'empty' }],
+			lyricsHint: lyrics.left,
+			endBar: undefined
+		},
+		{
+			cells: rightCells.length > 0 ? rightCells : [{ type: 'empty' }],
+			lyricsHint: lyrics.right,
+			endBar: target.endBar
+		}
+	)
+	return next
+}
+
+function joinLyrics(left: string | undefined, right: string | undefined): string | undefined {
+	const l = left?.trim()
+	const r = right?.trim()
+	if (!l) return r || undefined
+	if (!r) return l
+	const needsSpace = /[A-Za-z0-9]$/.test(l) && /^[A-Za-z0-9]/.test(r)
+	return needsSpace ? `${l} ${r}` : `${l}${r}`
+}
+
+/**
+ * 隣の小節と結合する。小節線を消す操作。
+ */
+export function mergeMeasures(measures: Measure[], measureIndex: number): Measure[] {
+	const next = cloneMeasures(measures)
+	const left = next[measureIndex]
+	const right = next[measureIndex + 1]
+	if (!left || !right) return next
+	const cells = [...left.cells, ...right.cells]
+	next.splice(measureIndex, 2, {
+		...left,
+		cells: cells.length > 0 ? cells : [{ type: 'empty' }],
+		lyricsHint: joinLyrics(left.lyricsHint, right.lyricsHint),
+		endBar: right.endBar
+	})
+	return next
+}
+
 export function setLyricsHint(
 	measures: Measure[],
 	measureIndex: number,

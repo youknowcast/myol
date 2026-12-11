@@ -77,6 +77,22 @@ function handleMergeLyrics(direction: 'left' | 'right', sourceIndex: number) {
   store.mergeLyrics(props.sectionIndex, sourceIndex, direction)
 }
 
+function handleSplitAt(measureIndex: number, cellIndex: number) {
+  store.splitMeasure(props.sectionIndex, measureIndex, cellIndex)
+}
+
+function handleSplit() {
+  const current = props.selectedMeasureIndex
+  if (current === null) return
+  const cellCount = measures.value[current]?.cells.length ?? 0
+  store.splitMeasure(props.sectionIndex, current, cellCount > 1 ? Math.ceil(cellCount / 2) : 1)
+}
+
+function handleMergeNext() {
+  if (props.selectedMeasureIndex === null) return
+  store.mergeMeasures(props.sectionIndex, props.selectedMeasureIndex)
+}
+
 function handleReorder(measureIndex: number, orderedCellIds: string[]) {
   const newOrder = orderedCellIds.map(id => cellIndexFromId(id, null))
   store.reorderCells(props.sectionIndex, measureIndex, newOrder)
@@ -168,6 +184,9 @@ function applyChord(value: string) {
       @copy="handleCopyMeasure"
       @swap="handleSwapMeasure"
       @merge="handleMergeLyrics"
+      @split-at="handleSplitAt"
+      @split="handleSplit"
+      @merge-next="handleMergeNext"
       @delete-measure="handleDeleteMeasure"
       @delete-lyrics="handleDeleteLyrics"
       @delete-chords="handleDeleteChords"
@@ -178,7 +197,7 @@ function applyChord(value: string) {
     />
 
     <div class="editor-help">
-      コードをタップで変更 ・ 小節をクリックで選択 ・ ドラッグで並び替え
+      コードをタップで変更 ・ 小節をクリックで選択 ・ 選択中はセル間の │ で分割 ・ ドラッグで並び替え
     </div>
 
     <GridChordSheet

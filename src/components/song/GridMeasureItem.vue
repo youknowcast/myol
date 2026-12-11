@@ -24,6 +24,9 @@ interface Emits {
   (e: 'copy'): void
   (e: 'swap', value: 'left' | 'right'): void
   (e: 'merge', direction: 'left' | 'right', sourceIndex: number): void
+  (e: 'split-at', cellIndex: number): void
+  (e: 'split'): void
+  (e: 'merge-next'): void
   (e: 'delete-measure'): void
   (e: 'delete-lyrics'): void
   (e: 'delete-chords'): void
@@ -93,6 +96,8 @@ function handleHintBlur(event: FocusEvent) {
       @copy="() => emit('copy')"
       @swap="(direction) => emit('swap', direction)"
       @merge="(direction, sourceIndex) => emit('merge', direction, sourceIndex)"
+      @split="() => emit('split')"
+      @merge-next="() => emit('merge-next')"
       @delete-measure="() => emit('delete-measure')"
       @delete-lyrics="() => emit('delete-lyrics')"
       @delete-chords="() => emit('delete-chords')"
@@ -105,21 +110,29 @@ function handleHintBlur(event: FocusEvent) {
       :style="{ minWidth: `calc(var(--editor-beat-unit) * ${beatsPerMeasure})` }"
       @click="emit('select', measureIndex)"
     >
-      <div
-        v-for="(cell, cellIndex) in measure.cells"
-        :key="cell.id"
-        :data-id="cell.id"
-        class="editable-cell"
-        :class="[getCellClass(cell), { editable: isEditableCell(cell) }]"
-        :style="{ flexGrow: String(beatLayout.beats[cellIndex] ?? 1) }"
-        :role="isEditableCell(cell) ? 'button' : undefined"
-        :tabindex="isEditableCell(cell) ? 0 : undefined"
-        :title="isEditableCell(cell) ? 'タップでコード変更' : undefined"
-        @click="handleCellClick(cell, cellIndex, $event)"
-        @keydown="handleCellKeydown(cell, cellIndex, $event)"
-      >
-        {{ cellGlyph(cell) }}
-      </div>
+      <template v-for="(cell, cellIndex) in measure.cells" :key="cell.id">
+        <button
+          v-if="selected && cellIndex > 0"
+          type="button"
+          class="split-handle"
+          title="ここで小節を分割"
+          aria-label="ここで小節を分割"
+          @click.stop="emit('split-at', cellIndex)"
+        >│</button>
+        <div
+          :data-id="cell.id"
+          class="editable-cell"
+          :class="[getCellClass(cell), { editable: isEditableCell(cell) }]"
+          :style="{ flexGrow: String(beatLayout.beats[cellIndex] ?? 1) }"
+          :role="isEditableCell(cell) ? 'button' : undefined"
+          :tabindex="isEditableCell(cell) ? 0 : undefined"
+          :title="isEditableCell(cell) ? 'タップでコード変更' : undefined"
+          @click="handleCellClick(cell, cellIndex, $event)"
+          @keydown="handleCellKeydown(cell, cellIndex, $event)"
+        >
+          {{ cellGlyph(cell) }}
+        </div>
+      </template>
     </div>
     <span
       v-if="beatLayout.irregular"
@@ -189,6 +202,21 @@ function handleHintBlur(event: FocusEvent) {
 
 .editable-cell.cell-empty {
   cursor: default;
+}
+
+.split-handle {
+  align-self: stretch;
+  padding: 0 1px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-weight: 700;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.split-handle:hover {
+  color: var(--color-primary);
 }
 
 .editable-cell:hover:not(.cell-empty) {

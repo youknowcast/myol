@@ -16,6 +16,8 @@ interface Emits {
   (e: 'copy'): void
   (e: 'swap', value: 'left' | 'right'): void
   (e: 'merge', direction: 'left' | 'right', sourceIndex: number): void
+  (e: 'split'): void
+  (e: 'merge-next'): void
   (e: 'delete-measure'): void
   (e: 'delete-lyrics'): void
   (e: 'delete-chords'): void
@@ -77,6 +79,19 @@ const deleteMenuItems = computed(() => [
         title="次のセクションへ移動"
       >
         Section➡
+      </button>
+    </div>
+    <div class="tool-group">
+      <button class="toolbar-btn" @click.stop="emit('split')" title="この小節を分割">
+        ✂分割
+      </button>
+      <button
+        class="toolbar-btn"
+        @click.stop="emit('merge-next')"
+        :disabled="measureIndex === measuresLength - 1"
+        title="次の小節と結合"
+      >
+        🔗結合
       </button>
     </div>
     <div class="tool-group">
