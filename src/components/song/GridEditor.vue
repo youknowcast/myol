@@ -6,6 +6,7 @@ import { buildChordCandidates } from '@/lib/chords/candidates'
 import type { GridSection } from '@/lib/chordpro/types'
 import GridMeasureList from '@/components/song/GridMeasureList.vue'
 import GridChordSheet from '@/components/song/GridChordSheet.vue'
+import GridLineEditor from '@/components/song/GridLineEditor.vue'
 
 interface Props {
   modelValue: GridSection
@@ -75,6 +76,22 @@ function handleSwapMeasure(direction: 'left' | 'right') {
 
 function handleMergeLyrics(direction: 'left' | 'right', sourceIndex: number) {
   store.mergeLyrics(props.sectionIndex, sourceIndex, direction)
+}
+
+function handleSplitAt(measureIndex: number, cellIndex: number) {
+  store.splitMeasure(props.sectionIndex, measureIndex, cellIndex)
+}
+
+function handleSplit() {
+  const current = props.selectedMeasureIndex
+  if (current === null) return
+  const cellCount = measures.value[current]?.cells.length ?? 0
+  store.splitMeasure(props.sectionIndex, current, cellCount > 1 ? Math.ceil(cellCount / 2) : 1)
+}
+
+function handleMergeNext() {
+  if (props.selectedMeasureIndex === null) return
+  store.mergeMeasures(props.sectionIndex, props.selectedMeasureIndex)
 }
 
 function handleReorder(measureIndex: number, orderedCellIds: string[]) {
@@ -151,8 +168,14 @@ function applyChord(value: string) {
 <template>
   <div class="grid-editor">
     <div class="editor-header">
-      <span class="editor-title">🎵 小節編集</span>
+      <span class="editor-title">🎵 行と小節の編集</span>
     </div>
+
+    <GridLineEditor
+      :section="modelValue"
+      :section-index="sectionIndex"
+      :beats-per-measure="beatsPerMeasure"
+    />
 
     <GridMeasureList
       :measures="displayMeasures"
@@ -168,6 +191,9 @@ function applyChord(value: string) {
       @copy="handleCopyMeasure"
       @swap="handleSwapMeasure"
       @merge="handleMergeLyrics"
+      @split-at="handleSplitAt"
+      @split="handleSplit"
+      @merge-next="handleMergeNext"
       @delete-measure="handleDeleteMeasure"
       @delete-lyrics="handleDeleteLyrics"
       @delete-chords="handleDeleteChords"
@@ -178,7 +204,7 @@ function applyChord(value: string) {
     />
 
     <div class="editor-help">
-      コードをタップで変更 ・ 小節をクリックで選択 ・ ドラッグで並び替え
+      コードをタップで変更 ・ 小節をクリックで選択 ・ 選択中はセル間の │ で分割 ・ ドラッグで並び替え
     </div>
 
     <GridChordSheet

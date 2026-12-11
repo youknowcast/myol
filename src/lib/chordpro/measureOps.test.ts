@@ -7,6 +7,8 @@ import {
 	clearChords,
 	swapMeasure,
 	mergeLyrics,
+	mergeMeasures,
+	splitMeasure,
 	reorderCells,
 	moveCellWithinGrid,
 	moveCellAcrossGrids,
@@ -144,6 +146,77 @@ describe('setCellValue', () => {
 		expect(setCellValue(input, 99, 0, 'G')).toEqual(sample())
 		expect(setCellValue(input, 0, 99, 'G')).toEqual(sample())
 		setCellValue(input, 0, 0, 'Em')
+		expect(input).toEqual(sample())
+	})
+})
+
+describe('splitMeasure / mergeMeasures', () => {
+	it('splits a measure at a cell boundary and keeps bars on the outer edges', () => {
+		const next = splitMeasure(sample(), 0, 1)
+		expect(next.length).toBe(4)
+		expect(next[0]!.cells.map(c => c.type)).toEqual(['chord'])
+		expect(next[0]!.startBar).toBe('repeatStart')
+		expect(next[0]!.endBar).toBeUndefined()
+		expect(next[1]!.cells.map(c => c.type)).toEqual(['empty'])
+		expect(next[1]!.startBar).toBeUndefined()
+	})
+
+	it('splits a single-cell measure into the chord measure plus an empty measure', () => {
+		const next = splitMeasure([{ cells: [{ type: 'chord', value: 'G' }], endBar: 'repeatEnd' }], 0, 1)
+		expect(next.length).toBe(2)
+		expect(next[0]!.cells).toEqual([{ type: 'chord', value: 'G' }])
+		expect(next[1]!.cells).toEqual([{ type: 'empty' }])
+		expect(next[1]!.endBar).toBe('repeatEnd')
+	})
+
+	it('splits English lyrics at the nearest word boundary', () => {
+		const next = splitMeasure([{ cells: [{ type: 'chord', value: 'G' }, { type: 'chord', value: 'C' }], lyricsHint: 'one two' }], 0, 1)
+		expect(next[0]!.lyricsHint).toBe('one')
+		expect(next[1]!.lyricsHint).toBe('two')
+	})
+
+	it('keeps an English hint whole when there is no word boundary', () => {
+		const next = splitMeasure([{ cells: [{ type: 'chord', value: 'G' }, { type: 'chord', value: 'C' }], lyricsHint: 'one' }], 0, 1)
+		expect(next[0]!.lyricsHint).toBe('one')
+		expect(next[1]!.lyricsHint).toBeUndefined()
+	})
+
+	it('splits Japanese lyrics by character position', () => {
+		const next = splitMeasure([{ cells: [{ type: 'chord', value: 'G' }, { type: 'chord', value: 'C' }], lyricsHint: '夜空に消える' }], 0, 1)
+		expect(next[0]!.lyricsHint).toBe('夜空に')
+		expect(next[1]!.lyricsHint).toBe('消える')
+	})
+
+	it('merges adjacent measures and joins lyrics without a space between Japanese words', () => {
+		const measures: Measure[] = [
+			{ cells: [{ type: 'chord', value: 'G' }], lyricsHint: '夜空に' },
+			{ cells: [{ type: 'chord', value: 'C' }], lyricsHint: '消える', endBar: 'repeatEnd' }
+		]
+		const next = mergeMeasures(measures, 0)
+		expect(next.length).toBe(1)
+		expect(next[0]!.cells.map(c => c.value)).toEqual(['G', 'C'])
+		expect(next[0]!.lyricsHint).toBe('夜空に消える')
+		expect(next[0]!.endBar).toBe('repeatEnd')
+	})
+
+	it('joins English lyrics with a space', () => {
+		const next = mergeMeasures([
+			{ cells: [{ type: 'chord', value: 'G' }], lyricsHint: 'one' },
+			{ cells: [{ type: 'chord', value: 'C' }], lyricsHint: 'two' }
+		], 0)
+		expect(next[0]!.lyricsHint).toBe('one two')
+	})
+
+	it('is a no-op clone at the last measure or invalid index', () => {
+		expect(mergeMeasures(sample(), 2)).toEqual(sample())
+		expect(mergeMeasures(sample(), 99)).toEqual(sample())
+		expect(splitMeasure(sample(), 99, 1)).toEqual(sample())
+	})
+
+	it('does not mutate its inputs', () => {
+		const input = sample()
+		splitMeasure(input, 0, 1)
+		mergeMeasures(input, 0)
 		expect(input).toEqual(sample())
 	})
 })

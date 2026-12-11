@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseChordPro, generateChordPro } from './parser'
+import { parseChordPro, parseChordProToExtended, generateChordPro } from './parser'
 import type { GridSection } from './types'
 
 function gridMeasures(content: string) {
@@ -130,5 +130,34 @@ describe('chordpro round-trip', () => {
 		expect(measures.length).toBe(3)
 		expect(measures[1]!.cells).toEqual([{ type: 'empty' }])
 		expect(measures[1]!.lyricsHint).toBe('ghost')
+	})
+
+	it('keeps the measure timeline of a representative saved song', () => {
+		const content = `{title: Synthetic}
+{artist: Test}
+{time: 4/4}
+
+{start_of_grid label="One"}
+{lyrics_hint: one | two}
+|: C . . . | G . . . :|
+{end_of_grid}
+
+{start_of_grid label="Two"}
+|| Am . / . |.
+|| D | E | G . . . | A . . . ||
+{end_of_grid}
+
+{start_of_verse}
+[C]la [G]la [Am]la [F]la [C]la
+{end_of_verse}
+`
+
+		const before = parseChordProToExtended(content)
+		const after = parseChordProToExtended(generateChordPro(before))
+		const gridTimelines = (song: ReturnType<typeof parseChordProToExtended>) => song.sections
+			.filter(section => section.content.kind === 'grid')
+			.map(section => (section.content as GridSection).measures)
+
+		expect(gridTimelines(after)).toEqual(gridTimelines(before))
 	})
 })

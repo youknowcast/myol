@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useChordProEditorStore } from './chordproEditor'
+import { parseLineEntry } from '@/lib/chordpro/lines'
 import type { GridSection } from '@/lib/chordpro/types'
 
 const CONTENT = `{title: Test}
@@ -150,5 +151,109 @@ describe('chordproEditor store', () => {
 		reparsed.loadDocument(store.serialize())
 		expect(reparsed.document!.title).toBe('Saved')
 		expect(JSON.parse(JSON.stringify(grid(reparsed, 0)))).toEqual(gridBefore)
+	})
+
+	it('undoes and redoes a measure edit', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		expect(store.canUndo).toBe(false)
+
+		store.setCellValue(0, 0, 0, 'Em')
+		expect(store.canUndo).toBe(true)
+		expect(grid(store, 0).measures[0]!.cells[0]).toEqual({ type: 'chord', value: 'Em' })
+
+		store.undo()
+		expect(grid(store, 0).measures[0]!.cells[0]).toEqual({ type: 'chord', value: 'G' })
+		expect(store.canRedo).toBe(true)
+
+		store.redo()
+		expect(grid(store, 0).measures[0]!.cells[0]).toEqual({ type: 'chord', value: 'Em' })
+		expect(store.canRedo).toBe(false)
+	})
+
+	it('does not record history for a no-op action', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		store.deleteMeasure(0, 99)
+		store.setCellValue(0, 0, 0, '   ')
+		expect(store.canUndo).toBe(false)
+	})
+
+	it('undoes a cross-section cell move in one step', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		store.moveCell({
+			fromSectionIndex: 0,
+			toSectionIndex: 1,
+			fromMeasureIndex: 0,
+			toMeasureIndex: 0,
+			sourceCellIndex: 0,
+			newIndex: 1
+		})
+		expect(grid(store, 0).measures[0]!.cells.map(c => c.type)).toEqual(['empty'])
+		store.undo()
+		expect(grid(store, 0).measures[0]!.cells.map(c => c.type)).toEqual(['chord', 'empty'])
+		expect(grid(store, 1).measures[0]!.cells.map(c => c.type)).toEqual(['chord', 'empty'])
+	})
+
+	it('clears history when a document is loaded', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		store.addMeasure(0, 'end', null)
+		expect(store.canUndo).toBe(true)
+		store.loadDocument(CONTENT)
+		expect(store.canUndo).toBe(false)
+		expect(store.canRedo).toBe(false)
+	})
+
+	it('splits and merges measures through the store', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		const before = grid(store, 0).measures.length
+		store.splitMeasure(0, 0, 1)
+		expect(grid(store, 0).measures.length).toBe(before + 1)
+		store.mergeMeasures(0, 0)
+		expect(grid(store, 0).measures.length).toBe(before)
+		store.undo()
+		expect(grid(store, 0).measures.length).toBe(before + 1)
+	})
+
+	it('stores line edits, derives measures and saves as a line section', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		store.setSectionLines(0, [parseLineEntry('| [C]one | [G]two |')], 4)
+
+		const edited = grid(store, 0)
+		expect(edited.lines?.length).toBe(1)
+		expect(edited.measures.map(measure => measure.lyricsHint)).toEqual(['one', 'two'])
+		expect(store.serialize()).toContain('{start_of_lines')
+	})
+
+	it('drops the line model when a cell is edited afterwards', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		store.setSectionLines(0, [parseLineEntry('| [C]one | [G]two |')], 4)
+		store.setCellValue(0, 0, 0, 'Am')
+
+		expect(grid(store, 0).lines).toBeUndefined()
+		expect(grid(store, 0).measures[0]!.cells[0]).toEqual({ type: 'chord', value: 'Am' })
+		expect(store.serialize()).toContain('{start_of_grid')
+	})
+
+	it('undoes a line edit in one step and restores the grid model', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(CONTENT)
+		const before = JSON.parse(JSON.stringify(grid(store, 0)))
+		store.setSectionLines(0, [parseLineEntry('| [C]one | [G]two |')], 4)
+		store.undo()
+		expect(JSON.parse(JSON.stringify(grid(store, 0)))).toEqual(before)
+	})
+
+	it('ignores line edits on a non-grid section', () => {
+		const store = useChordProEditorStore()
+		store.loadDocument(`{start_of_tab}\ne|--0--|\n{end_of_tab}`)
+		const before = JSON.parse(JSON.stringify(store.document))
+		store.setSectionLines(0, [parseLineEntry('| [C]one |')], 4)
+		expect(JSON.parse(JSON.stringify(store.document))).toEqual(before)
 	})
 })

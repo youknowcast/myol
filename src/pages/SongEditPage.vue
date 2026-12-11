@@ -165,6 +165,24 @@ function commitLabelDialog() {
       <h1 class="header-title">{{ isNew ? '新規作成' : '編集' }}</h1>
       <div class="header-actions">
         <button
+          class="btn btn-ghost btn-icon"
+          @click="editorStore.undo()"
+          :disabled="!editorStore.canUndo"
+          aria-label="元に戻す"
+          title="元に戻す"
+        >
+          ↶
+        </button>
+        <button
+          class="btn btn-ghost btn-icon"
+          @click="editorStore.redo()"
+          :disabled="!editorStore.canRedo"
+          aria-label="やり直す"
+          title="やり直す"
+        >
+          ↷
+        </button>
+        <button
           class="btn btn-primary"
           @click="save"
           :disabled="saving || loadError || loadingSong"
@@ -413,6 +431,11 @@ function commitLabelDialog() {
   max-width: 1000px;
   margin: 0 auto;
   width: 100%;
+}
+
+.header-actions .btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .edit-form {

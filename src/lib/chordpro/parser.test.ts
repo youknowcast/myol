@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseChordPro, parseChordProToExtended, generateChordPro, extractSongMeta } from './parser'
+import { parseLineEntry } from './lines'
 import type { GridSection, ParsedSong } from './types'
 
 describe('parseChordProToExtended', () => {
@@ -301,6 +302,81 @@ describe('generateChordPro (grid)', () => {
 		const text = generateChordPro(song)
 		expect(text).toContain('{lyrics_hint: a ｜ b}')
 		expect(text).toContain('|: G | C :|')
+	})
+})
+
+describe('line sections', () => {
+	it('parses {start_of_lines} into measures and keeps the line tokens', () => {
+		const content = `{time: 4/4}
+{start_of_lines label="Verse 1"}
+| [C]one [.] | [G]two |
+{end_of_lines}
+`
+		const parsed = parseChordPro(content)
+		const section = parsed.sections[0]!
+		expect(section.label).toBe('Verse 1')
+		expect(section.type).toBe('grid')
+		const grid = section.content as GridSection
+		expect(grid.lines?.length).toBe(1)
+		expect(grid.measures).toEqual([
+			{ cells: [{ type: 'chord', value: 'C' }, { type: 'empty' }], lyricsHint: 'one' },
+			{ cells: [{ type: 'chord', value: 'G' }], lyricsHint: 'two' }
+		])
+	})
+
+	it('derives measures with the final time signature even when {time:} comes after the section', () => {
+		const content = `{start_of_lines}
+[C]a [G]b [Am]c [F]d [C]e [G]f
+{end_of_lines}
+{time: 3/4}
+`
+		const grid = parseChordProToExtended(content).sections[0]!.content as GridSection
+		expect(grid.measures.length).toBe(2)
+		expect(grid.measures[0]!.cells.length).toBe(3)
+		expect(grid.measures[1]!.cells.length).toBe(3)
+	})
+
+	it('generates a line section and round-trips its measures', () => {
+		const measures = [
+			{ cells: [{ type: 'chord' as const, value: 'C' }], lyricsHint: 'one' },
+			{ cells: [{ type: 'chord' as const, value: 'G' }, { type: 'empty' as const }] }
+		]
+		const lines = parseLineEntry('| [C]one | [G] [.] |')
+		const text = generateChordPro({
+			title: 'T',
+			artist: '',
+			sections: [{ type: 'grid', content: { kind: 'grid', measures, lines: [lines] } }]
+		})
+		expect(text).toContain('{start_of_lines}')
+		expect(text).toContain('[C]one')
+		expect(text).toContain('[G] [.]')
+		const reparsed = parseChordPro(text).sections[0]!.content as GridSection
+		expect(reparsed.measures).toEqual([
+			{ cells: [{ type: 'chord', value: 'C' }], lyricsHint: 'one' },
+			{ cells: [{ type: 'chord', value: 'G' }, { type: 'empty' }] }
+		])
+	})
+
+	it('keeps grid sections without lines in the grid format', () => {
+		const text = generateChordPro({
+			title: 'T',
+			artist: '',
+			sections: [{ type: 'grid', content: { kind: 'grid', measures: [{ cells: [{ type: 'chord', value: 'C' }] }] } }]
+		})
+		expect(text).toContain('{start_of_grid}')
+		expect(text).not.toContain('start_of_lines')
+	})
+
+	it('is idempotent when saving a line section twice', () => {
+		const content = `{start_of_lines}
+| [C]one | [G]two |
+|| Am . . . | F . . . ||
+{end_of_lines}
+`
+		const once = generateChordPro(parseChordPro(content))
+		const twice = generateChordPro(parseChordPro(once))
+		expect(twice).toBe(once)
+		expect(once).toContain('{start_of_lines}')
 	})
 })
 
