@@ -1,5 +1,7 @@
 import { computed, ref, type Ref } from 'vue'
 import type { Song } from '@/lib/chordpro/types'
+import { extractSongMeta } from '@/lib/chordpro/parser'
+import { generateSongId } from '@/lib/songId'
 
 export interface UseSongEditFormOptions {
 	isNew: Ref<boolean>
@@ -10,6 +12,33 @@ export interface UseSongEditFormOptions {
 		currentSong: Song | null
 	}
 	initialTemplate: string
+}
+
+interface MetadataSnapshot {
+	title: string
+	artist: string
+	key: string
+	capo: number
+	tempo: number
+	time: string
+}
+
+function normalizeMeta(meta: {
+	title?: string
+	artist?: string
+	key?: string
+	capo?: number
+	tempo?: number
+	time?: string
+}): MetadataSnapshot {
+	return {
+		title: meta.title ?? '',
+		artist: meta.artist ?? '',
+		key: meta.key ?? '',
+		capo: typeof meta.capo === 'number' && Number.isFinite(meta.capo) ? meta.capo : 0,
+		tempo: typeof meta.tempo === 'number' && Number.isFinite(meta.tempo) ? meta.tempo : 120,
+		time: meta.time ?? '4/4'
+	}
 }
 
 export function useSongEditForm(options: UseSongEditFormOptions) {
@@ -24,8 +53,47 @@ export function useSongEditForm(options: UseSongEditFormOptions) {
 	const loadError = ref(false)
 	const loadingSong = ref(false)
 
+	// フォームが最後に content から取り込んだ値。ここから動いていない項目だけ
+	// content の変更 (テキストモードでの貼り付け) に追従させ、手入力を守る。
+	const sourceMeta = ref<MetadataSnapshot>(normalizeMeta(extractSongMeta(options.initialTemplate)))
+
+	function applyMeta(meta: MetadataSnapshot) {
+		title.value = meta.title
+		artist.value = meta.artist
+		key.value = meta.key
+		capo.value = meta.capo
+		tempo.value = meta.tempo
+		time.value = meta.time
+	}
+
+	function snapshotSource() {
+		sourceMeta.value = {
+			title: title.value,
+			artist: artist.value,
+			key: key.value,
+			capo: capo.value,
+			tempo: tempo.value,
+			time: time.value
+		}
+	}
+
+	applyMeta(sourceMeta.value)
+
+	function syncMetadataFromContent(nextContent: string) {
+		const meta = extractSongMeta(nextContent)
+		const parsed = normalizeMeta(meta)
+		const source = sourceMeta.value
+		if (title.value === source.title && parsed.title) title.value = parsed.title
+		if (artist.value === source.artist && parsed.artist) artist.value = parsed.artist
+		if (key.value === source.key && parsed.key) key.value = parsed.key
+		if (capo.value === source.capo && meta.capo !== undefined) capo.value = parsed.capo
+		if (tempo.value === source.tempo && meta.tempo !== undefined) tempo.value = parsed.tempo
+		if (time.value === source.time && parsed.time) time.value = parsed.time
+		snapshotSource()
+	}
+
 	const formSong = computed((): Song => ({
-		id: options.songId.value || generateId(),
+		id: options.songId.value || generateSongId(),
 		title: title.value || 'Untitled',
 		artist: artist.value,
 		key: key.value,
@@ -59,6 +127,7 @@ export function useSongEditForm(options: UseSongEditFormOptions) {
 				tempo.value = current.tempo || 120
 				time.value = current.time || '4/4'
 				content.value = current.content
+				snapshotSource()
 				return
 			}
 
@@ -95,10 +164,7 @@ export function useSongEditForm(options: UseSongEditFormOptions) {
 		loadingSong,
 		formSong,
 		loadSong,
-		save
+		save,
+		syncMetadataFromContent
 	}
-}
-
-function generateId(): string {
-	return `song-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }

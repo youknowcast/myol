@@ -4,8 +4,11 @@ import { useRouter } from 'vue-router'
 import { useSongsStore } from '@/stores/songs'
 import { useAuthStore } from '@/stores/auth'
 import SongCard from '@/components/song/SongCard.vue'
+import SongImportModal from '@/components/song/SongImportModal.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
-import type { SongMeta } from '@/lib/chordpro/types'
+import { prepareImportedChordPro } from '@/lib/chordpro/import'
+import { generateSongId } from '@/lib/songId'
+import type { Song, SongMeta } from '@/lib/chordpro/types'
 
 const router = useRouter()
 const songsStore = useSongsStore()
@@ -14,6 +17,10 @@ const authStore = useAuthStore()
 const songs = computed(() => songsStore.sortedSongs)
 const loading = computed(() => songsStore.loading)
 const deleting = ref(false)
+
+const showImport = ref(false)
+const importing = ref(false)
+const importError = ref<string | null>(null)
 
 // Delete confirm state
 const showDeleteConfirm = ref(false)
@@ -25,6 +32,41 @@ onMounted(() => {
 
 function goToNewSong() {
   router.push({ name: 'song-new' })
+}
+
+function openImport() {
+  importError.value = null
+  showImport.value = true
+}
+
+function closeImport() {
+  showImport.value = false
+  importError.value = null
+}
+
+async function handleImport(payload: { raw: string; fileName?: string }) {
+  importing.value = true
+  importError.value = null
+  try {
+    const prepared = prepareImportedChordPro(payload.raw, payload.fileName)
+    const song: Song = {
+      id: generateSongId(),
+      title: prepared.title,
+      artist: prepared.artist,
+      key: prepared.key,
+      capo: prepared.capo ?? 0,
+      tempo: prepared.tempo ?? 120,
+      time: prepared.time ?? '4/4',
+      content: prepared.content
+    }
+    await songsStore.saveSong(song)
+    showImport.value = false
+    router.push({ name: 'song-edit', params: { id: song.id } })
+  } catch (e) {
+    importError.value = e instanceof Error ? e.message : '取り込みに失敗しました'
+  } finally {
+    importing.value = false
+  }
 }
 
 function goToSong(id: string) {
@@ -76,6 +118,10 @@ function logout() {
         <button class="btn btn-ghost" @click="logout">
           ログアウト
         </button>
+        <button class="btn btn-ghost" @click="openImport" aria-label="曲を取り込む">
+          <span>📥</span>
+          <span class="btn-text">取り込み</span>
+        </button>
         <button class="btn btn-primary" @click="goToNewSong">
           <span>＋</span>
           <span class="btn-text">追加</span>
@@ -91,9 +137,14 @@ function logout() {
       <div v-else-if="songs.length === 0" class="empty-state">
         <p class="empty-icon">🎵</p>
         <p class="empty-text">曲がありません</p>
-        <button class="btn btn-primary" @click="goToNewSong">
-          最初の曲を追加
-        </button>
+        <div class="empty-actions">
+          <button class="btn btn-ghost" @click="openImport">
+            コード譜を取り込む
+          </button>
+          <button class="btn btn-primary" @click="goToNewSong">
+            最初の曲を追加
+          </button>
+        </div>
       </div>
 
       <div v-else class="song-grid">
@@ -118,6 +169,14 @@ function logout() {
       :loading="deleting"
       @confirm="confirmDelete"
       @cancel="cancelDelete"
+    />
+
+    <SongImportModal
+      :is-open="showImport"
+      :creating="importing"
+      :error="importError"
+      @confirm="handleImport"
+      @cancel="closeImport"
     />
   </div>
 </template>
@@ -147,6 +206,13 @@ function logout() {
 .empty-icon {
   font-size: 4rem;
   margin-bottom: var(--spacing-md);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacing-sm);
 }
 
 .empty-text {

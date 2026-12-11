@@ -31,7 +31,8 @@ const {
   loadError,
   loadingSong,
   loadSong,
-  save: saveSong
+  save: saveSong,
+  syncMetadataFromContent
 } = useSongEditForm({
   isNew,
   songId,
@@ -67,8 +68,10 @@ const editMode = ref<EditMode>('visual')
 function setEditMode(mode: EditMode) {
   if (mode === editMode.value) return
   if (mode === 'text') {
+    editorStore.updateMetadata(collectMetadata())
     content.value = editorStore.serialize()
   } else {
+    syncMetadataFromContent(content.value)
     editorStore.loadDocument(content.value)
   }
   editMode.value = mode
@@ -88,6 +91,7 @@ function collectMetadata() {
 async function save() {
   saveError.value = null
   if (editMode.value === 'text') {
+    syncMetadataFromContent(content.value)
     editorStore.loadDocument(content.value)
   }
   editorStore.updateMetadata(collectMetadata())
