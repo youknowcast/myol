@@ -6,6 +6,7 @@ import { buildChordCandidates } from '@/lib/chords/candidates'
 import type { GridSection } from '@/lib/chordpro/types'
 import GridMeasureList from '@/components/song/GridMeasureList.vue'
 import GridChordSheet from '@/components/song/GridChordSheet.vue'
+import GridLineEditor from '@/components/song/GridLineEditor.vue'
 
 interface Props {
   modelValue: GridSection
@@ -167,8 +168,14 @@ function applyChord(value: string) {
 <template>
   <div class="grid-editor">
     <div class="editor-header">
-      <span class="editor-title">🎵 小節編集</span>
+      <span class="editor-title">🎵 行と小節の編集</span>
     </div>
+
+    <GridLineEditor
+      :section="modelValue"
+      :section-index="sectionIndex"
+      :beats-per-measure="beatsPerMeasure"
+    />
 
     <GridMeasureList
       :measures="displayMeasures"
