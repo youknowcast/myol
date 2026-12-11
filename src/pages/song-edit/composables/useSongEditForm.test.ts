@@ -122,4 +122,85 @@ describe('useSongEditForm', () => {
 		resolveFetch?.()
 		await p
 	})
+
+	it('seeds the form from directive metadata in the template', () => {
+		const form = useSongEditForm({
+			isNew: ref(true),
+			songId: ref(undefined),
+			songsStore: mockStore(),
+			initialTemplate: `{title: Template Song}
+{artist: Template Artist}
+{key: G}
+{capo: 2}
+{tempo: 90}
+{time: 3/4}`
+		})
+
+		expect(form.title.value).toBe('Template Song')
+		expect(form.artist.value).toBe('Template Artist')
+		expect(form.key.value).toBe('G')
+		expect(form.capo.value).toBe(2)
+		expect(form.tempo.value).toBe(90)
+		expect(form.time.value).toBe('3/4')
+	})
+
+	it('adopts metadata from pasted content when the user has not touched the field', () => {
+		const form = useSongEditForm({
+			isNew: ref(true),
+			songId: ref(undefined),
+			songsStore: mockStore(),
+			initialTemplate: `{title: }
+{key: C}
+{tempo: 120}
+{time: 4/4}`
+		})
+
+		form.syncMetadataFromContent(`{title: Pasted}
+{artist: Someone}
+{key: D}
+{capo: 3}
+{tempo: 88}
+{time: 3/4}`)
+
+		expect(form.title.value).toBe('Pasted')
+		expect(form.artist.value).toBe('Someone')
+		expect(form.key.value).toBe('D')
+		expect(form.capo.value).toBe(3)
+		expect(form.tempo.value).toBe(88)
+		expect(form.time.value).toBe('3/4')
+	})
+
+	it('keeps a field the user edited when content metadata differs', () => {
+		const form = useSongEditForm({
+			isNew: ref(true),
+			songId: ref(undefined),
+			songsStore: mockStore(),
+			initialTemplate: `{title: Old}
+{artist: Old Artist}`
+		})
+
+		form.title.value = 'Manual Title'
+		form.syncMetadataFromContent(`{title: Pasted}
+{artist: New Artist}`)
+
+		expect(form.title.value).toBe('Manual Title')
+		expect(form.artist.value).toBe('New Artist')
+	})
+
+	it('does not erase populated fields when pasted content omits them', () => {
+		const form = useSongEditForm({
+			isNew: ref(true),
+			songId: ref(undefined),
+			songsStore: mockStore(),
+			initialTemplate: `{title: Keep Me}
+{artist: Keep Artist}
+{key: G}`
+		})
+
+		form.syncMetadataFromContent('[C]la la\n')
+
+		expect(form.title.value).toBe('Keep Me')
+		expect(form.artist.value).toBe('Keep Artist')
+		expect(form.key.value).toBe('G')
+	})
 })
