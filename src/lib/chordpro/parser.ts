@@ -8,8 +8,10 @@ import type {
 	GridSection,
 	TabSection,
 	GridCell,
-	Measure
+	Measure,
+	SongLine
 } from './types'
+import { linesToMeasures, parseLineEntry, serializeSongLine } from './lines'
 
 
 export function parseBeatsPerMeasure(time?: string): number {
@@ -36,6 +38,15 @@ interface MeasureAnnotationEntry {
 interface GridLineEntry {
 	measures: Measure[]
 	annotations: MeasureAnnotationEntry[]
+}
+
+function buildLinesGrid(lines: SongLine[], beatsPerMeasure: number, shape?: string): GridSection {
+	return {
+		kind: 'grid',
+		shape,
+		measures: linesToMeasures(lines, beatsPerMeasure).measures,
+		lines
+	}
 }
 
 function parseGridLineToMeasures(
@@ -193,7 +204,20 @@ function lyricsLineToMeasures(
 export function parseChordProToExtended(content: string): ParsedSong {
 	const parsed = parseChordPro(content)
 	const beatsPerMeasure = parseBeatsPerMeasure(parsed.time)
-	return autoAssignMeasures(parsed, beatsPerMeasure)
+	// {time:} が section の後ろに書かれていても正しい拍子で導出し直す
+	const refreshed: ParsedSong = {
+		...parsed,
+		sections: parsed.sections.map(section => {
+			if (section.content.kind !== 'grid') return section
+			const grid = section.content as GridSection
+			if (!grid.lines) return section
+			return {
+				...section,
+				content: buildLinesGrid(grid.lines, beatsPerMeasure, grid.shape)
+			}
+		})
+	}
+	return autoAssignMeasures(refreshed, beatsPerMeasure)
 }
 
 /**
@@ -213,8 +237,10 @@ export function parseChordPro(content: string): ParsedSong {
 	let currentSection: Section | null = null
 	let inGrid = false
 	let inTab = false
+	let inLines = false
 	let gridShape: string | undefined
 	let gridLines: GridLineEntry[] = []
+	let lineEntries: SongLine[] = []
 	let pendingAnnotations: MeasureAnnotationEntry[] = []
 	let gridCarryStartBar: Measure['startBar']
 	let tabLines: string[] = []
@@ -277,6 +303,32 @@ export function parseChordPro(content: string): ParsedSong {
 			}
 
 			// Section start directives
+			if (dir === 'start_of_lines' || dir === 'sol') {
+				if (currentSection) {
+					song.sections.push(currentSection)
+				}
+				inLines = true
+				lineEntries = []
+				currentLabel = extractLabel(val, dir)
+				currentSection = {
+					type: 'grid',
+					label: currentLabel,
+					content: { kind: 'grid', shape: extractShape(val), measures: [] }
+				}
+				continue
+			}
+
+			if (dir === 'end_of_lines' || dir === 'eol') {
+				if (currentSection && inLines) {
+					const shape = (currentSection.content as GridSection).shape
+					currentSection.content = buildLinesGrid(lineEntries, parseBeatsPerMeasure(song.time), shape)
+					inLines = false
+					song.sections.push(currentSection)
+					currentSection = null
+				}
+				continue
+			}
+
 			if (dir.startsWith('start_of_') || dir.startsWith('so')) {
 				// Flush previous section
 				if (currentSection) {
@@ -349,7 +401,9 @@ export function parseChordPro(content: string): ParsedSong {
 		}
 
 		// Parse content based on current context
-		if (inGrid) {
+		if (inLines) {
+			if (trimmed) lineEntries.push(parseLineEntry(trimmed))
+		} else if (inGrid) {
 			const { measures, danglingStartBar } = parseGridLineToMeasures(trimmed, gridCarryStartBar)
 			gridCarryStartBar = danglingStartBar
 			if (measures.length > 0) {
@@ -380,7 +434,10 @@ export function parseChordPro(content: string): ParsedSong {
 
 	// Flush remaining section
 	if (currentSection) {
-		if (inGrid) {
+		if (inLines) {
+			const shape = (currentSection.content as GridSection).shape
+			currentSection.content = buildLinesGrid(lineEntries, parseBeatsPerMeasure(song.time), shape)
+		} else if (inGrid) {
 			const measures = buildGridMeasures(gridLines, pendingAnnotations)
 			currentSection.content = { kind: 'grid', shape: gridShape, measures } as GridSection
 		} else if (inTab) {
@@ -594,16 +651,25 @@ export function generateChordPro(song: ParsedSong): string {
 
 		if (section.content.kind === 'grid') {
 			const shapePart = section.content.shape ? ` shape="${section.content.shape}"` : ''
-			lines.push(`{start_of_grid${labelPart}${shapePart}}`)
+			if (section.content.lines) {
+				lines.push(`{start_of_lines${labelPart}${shapePart}}`)
+				for (const line of section.content.lines) {
+					const text = serializeSongLine(line)
+					if (text) lines.push(text)
+				}
+				lines.push(`{end_of_lines}`)
+			} else {
+				lines.push(`{start_of_grid${labelPart}${shapePart}}`)
 
-			const measures = section.content.measures
-			for (let start = 0; start < measures.length; start += MEASURES_PER_LINE) {
-				const chunk = measures.slice(start, start + MEASURES_PER_LINE)
-				const annotationLine = gridAnnotationLine(chunk)
-				if (annotationLine) lines.push(annotationLine)
-				lines.push(gridMeasuresToLine(chunk))
+				const measures = section.content.measures
+				for (let start = 0; start < measures.length; start += MEASURES_PER_LINE) {
+					const chunk = measures.slice(start, start + MEASURES_PER_LINE)
+					const annotationLine = gridAnnotationLine(chunk)
+					if (annotationLine) lines.push(annotationLine)
+					lines.push(gridMeasuresToLine(chunk))
+				}
+				lines.push(`{end_of_grid}`)
 			}
-			lines.push(`{end_of_grid}`)
 		} else if (section.content.kind === 'tab') {
 			lines.push(`{start_of_tab${labelPart}}`)
 			lines.push(...section.content.lines)

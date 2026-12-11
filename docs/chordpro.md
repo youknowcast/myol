@@ -59,6 +59,35 @@ Within a grid measure, cells share the measure's beats (from `{time:}`):
 A measure always lasts exactly its time-signature beats during playback.
 Cell widths in the views are proportional to their beat share.
 
+## Line Notation
+
+`{start_of_lines}` stores a song as lyric lines instead of a measure grid. Each
+line carries the chords in reading order, so a chord sits on the character that
+follows it. This is the format the editor writes after a line is edited.
+
+```chordpro
+{start_of_lines label="Verse 1"}
+| [C]Amazing [G]grace | how [C]sweet |
+| [C]That saved a | [G]wretch like [C]me |
+{end_of_lines}
+```
+
+- `[C]` is a chord cell on the following text position. `[/]` is a no-chord
+  cell, `[.]` an empty beat and `[%]` a repeat cell.
+- `|` `||` `|:` `:|` `:|:` `|.` are bar lines, with the same meanings as in a
+  grid. A measure is the span between two bar lines.
+- A line with no text and only cells is written like a grid row
+  (`|| G . . . | C . . . ||`) so instrumental bars keep every beat cell.
+- A line with no bar line is split into measures every `{time:}` beats, with
+  the line text attached to the first measure.
+- `|`, `[`, `]`, `{` and `}` inside lyrics are saved as their full-width forms
+  so they never become syntax.
+
+Measures and `{lyrics_hint}` values are derived from the lines on load and are
+not stored twice. Editing a grid cell rewrites that section in the grid format
+again, so both paths stay consistent. Sections that are never line-edited keep
+their original grid format on save.
+
 ## Lyrics Hints
 
 To associate lyrics with grid measures, place a `{lyrics_hint}` directive
@@ -133,3 +162,7 @@ user to correct in myol. `{capo:}` is derived from ufret's `capo` attribute,
 which is the semitone offset from the song's original key: a negative offset
 becomes a positive `{capo:}` value (`capo="-2"` &#8594; `{capo: 2}`), and a
 missing, zero, or positive offset omits `{capo:}` entirely.
+
+The editor reads the imported grid as-is and derives one editable line per row
+of four measures. A bar line moved in that view rewrites the section as
+`{start_of_lines}` when it is saved.

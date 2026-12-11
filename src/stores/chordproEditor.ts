@@ -28,7 +28,8 @@ import {
 	setLyricsHint as opSetLyricsHint,
 	setCellValue as opSetCellValue
 } from '@/lib/chordpro/measureOps'
-import type { ParsedSong, GridSection, Measure } from '@/lib/chordpro/types'
+import type { ParsedSong, GridSection, Measure, SongLine } from '@/lib/chordpro/types'
+import { linesToMeasures } from '@/lib/chordpro/lines'
 
 export interface MoveCellActionPayload {
 	fromSectionIndex: number
@@ -82,7 +83,22 @@ export const useChordProEditorStore = defineStore('chordproEditor', () => {
 	function setGridMeasures(sectionIndex: number, measures: Measure[]) {
 		const grid = gridAt(sectionIndex)
 		if (!grid || !document.value) return
-		document.value.sections[sectionIndex]!.content = { ...grid, measures }
+		// セル編集は lines を更新できないので、行モデルを捨てて measures を正とする
+		document.value.sections[sectionIndex]!.content = { kind: 'grid', shape: grid.shape, measures }
+	}
+
+	function setSectionLines(sectionIndex: number, lines: SongLine[], beatsPerMeasure: number) {
+		const grid = gridAt(sectionIndex)
+		if (!grid) return
+		const measures = linesToMeasures(lines, beatsPerMeasure).measures
+		commit(() => {
+			document.value!.sections[sectionIndex]!.content = {
+				kind: 'grid',
+				shape: grid.shape,
+				measures,
+				lines
+			}
+		})
 	}
 
 	// 変更が実際に起きたときだけ snapshot を積む。no-op で undo が空振りしない。
@@ -193,7 +209,7 @@ export const useChordProEditorStore = defineStore('chordproEditor', () => {
 			const leftMeasures = grid.measures.slice(0, measureIndex + 1)
 			const rightMeasures = grid.measures.slice(measureIndex + 1)
 
-			document.value!.sections[index]!.content = { ...grid, measures: leftMeasures }
+			document.value!.sections[index]!.content = { kind: 'grid', shape: grid.shape, measures: leftMeasures }
 			document.value!.sections.splice(index + 1, 0, {
 				type: 'grid' as const,
 				label,
@@ -334,6 +350,7 @@ export const useChordProEditorStore = defineStore('chordproEditor', () => {
 		deleteMeasure,
 		splitMeasure,
 		mergeMeasures,
+		setSectionLines,
 		clearLyrics,
 		setLyricsHint,
 		setCellValue,

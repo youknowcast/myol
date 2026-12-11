@@ -52,6 +52,18 @@ export interface GridSection {
 	kind: 'grid'
 	shape?: string
 	measures: Measure[]
+	lines?: SongLine[]
+}
+
+export type BarType = 'single' | 'double' | 'repeatStart' | 'repeatEnd' | 'repeatBoth' | 'end'
+
+export type LineToken =
+	| { kind: 'text'; text: string }
+	| { kind: 'cell'; cell: GridCell }
+	| { kind: 'bar'; bar: BarType }
+
+export interface SongLine {
+	tokens: LineToken[]
 }
 
 export interface Measure {
