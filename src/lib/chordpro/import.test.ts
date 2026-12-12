@@ -75,3 +75,60 @@ describe('prepareImportedChordPro', () => {
 		expect(prepared.content).not.toContain('{tempo:')
 	})
 })
+
+const ufretLike = `{title: 合成}
+{artist: テスト}
+{key: C}
+{tempo: 120}
+{time: 4/4}
+
+{start_of_lines label="Verse 1"}
+[C]あい[Am]うえお[F]かきくけ[G]こ
+{end_of_lines}
+`
+
+describe('prepareImportedChordPro with layout options', () => {
+	it('lays out bar-less lines with the chosen measure count', () => {
+		const two = prepareImportedChordPro(ufretLike, undefined, { measuresPerLine: 2 })
+		const four = prepareImportedChordPro(ufretLike, undefined, { measuresPerLine: 4 })
+		expect(two.measureCount).toBe(2)
+		expect(four.measureCount).toBe(4)
+		expect(two.laidOutLines).toBe(1)
+		expect(two.content).toContain('|| [C]あい[Am]うえお | [F]かきくけ[G]こ ||')
+		expect(four.content).toContain('|| [C]あい | [Am]うえお | [F]かきくけ | [G]こ ||')
+	})
+
+	it('uses auto when the option is absent or explicitly auto', () => {
+		expect(prepareImportedChordPro(ufretLike).measureCount).toBe(2)
+		expect(prepareImportedChordPro(ufretLike, undefined, { measuresPerLine: 'auto' }).measureCount).toBe(2)
+	})
+
+	it('overrides the time signature and estimates the duration from it', () => {
+		const prepared = prepareImportedChordPro(ufretLike, undefined, { time: '3/4', measuresPerLine: 2 })
+		expect(prepared.time).toBe('3/4')
+		expect(prepared.content).toContain('{time: 3/4}')
+		// 2 measures x 3 beats x 60 / 120 bpm = 3 seconds
+		expect(prepared.durationSeconds).toBe(3)
+	})
+
+	it('falls back to 120 bpm for the duration when tempo is absent', () => {
+		const prepared = prepareImportedChordPro(`{start_of_lines}\n[C]a[G]b\n{end_of_lines}\n`, undefined, {
+			measuresPerLine: 2
+		})
+		expect(prepared.durationSeconds).toBe(4)
+	})
+
+	it('leaves a grid with explicit bar lines and its measure count alone', () => {
+		const grid = `{title: T}
+{time: 4/4}
+
+{start_of_grid}
+|| C . . . | G . . . ||
+{end_of_grid}
+`
+		const prepared = prepareImportedChordPro(grid, undefined, { measuresPerLine: 8 })
+		expect(prepared.measureCount).toBe(2)
+		expect(prepared.laidOutLines).toBe(0)
+		expect(prepared.content).toContain('|| C . . . | G . . . ||')
+	})
+})

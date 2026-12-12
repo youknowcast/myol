@@ -73,11 +73,15 @@ chrome-extention/       # ufret からコード譜を取り込む Chrome 拡張 
 
 ### ufret インポート (`chrome-extention/`)
 - `content.js` が ufret の DOM から `ExtractedSheet` を抽出
-- `converter.js` が Grid 形式の ChordPro に変換 (純粋関数・`converter.test.js` でテスト)
+- `converter.js` が `{start_of_lines}` 形式の ChordPro に変換 (純粋関数・`converter.test.js` でテスト)。
+  小節は焼き込まず、ufret の行とコードの文字位置をそのまま残す
 - popup から `.cho` ダウンロード / クリップボードコピー
-- ufret には小節線・セクション見出し・BPM が無いため、小節割りは行内のコード数と
-  歌詞文字数から推定する。tempo は 120 固定で myol 側で直す
-- 小節推定・セクション分割・capo の詳細は `docs/chordpro.md` の「Importing from ufret」
+- 小節はアプリの取り込みモーダルで決める。拍子と「1 行あたりの小節数」(auto/2/4/8) を選ぶと
+  `src/lib/chordpro/layout.ts` が小節線のない行だけを組み直す。auto はコード数とモーラ数から
+  2/4/8 を選ぶ。小節線を持つ行と既存の grid には効かせない
+- 拡張はコード表記の正規化 (`N.C.`、分数コード、`ø`/`½`) と `{key:}` の推定も行う
+- tempo は 120 固定で myol 側で直す
+- 小節の組み直し・セクション分割・capo の詳細は `docs/chordpro.md` の「Importing from ufret」
 - Chrome は `_` 始まりのディレクトリを含む拡張機能を読み込めない。この配下に
   `__snapshots__` を作らないよう、vitest の `resolveSnapshotPath`（`vite.config.ts`）で
   スナップショットを `snapshots/` に出力している

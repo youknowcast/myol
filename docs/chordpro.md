@@ -146,23 +146,50 @@ When a song contains only lyrics, the editor's "Auto Assign Measures" feature co
 
 ## Importing from ufret
 
-The Chrome extension in `chrome-extention/` generates Extended Grid ChordPro
-directly from a ufret page. Since ufret exposes neither bar lines nor section
-headings, measures are inferred: a row with at least `M` chords (`M` being the
-numerator of `{time:}`) becomes one measure per chord. A shorter row with
-lyrics is padded to `M` measures in proportion to the character count of each
-chord's lyrics; a shorter row *without* lyrics is left as-is, one chord per
-measure, since there is no text to distribute. Sections are split where rows
-switch between having lyrics and not, yielding `Intro`, `Verse N`,
-`Interlude N` and `Outro` labels.
+The Chrome extension in `chrome-extention/` generates Extended ChordPro from a
+ufret page. It writes one `{start_of_lines}` entry per ufret row, with each
+chord placed on the character it precedes:
 
-`{tempo:}` is always emitted as 120 and `{time:}` as `4/4`, since ufret
-publishes neither BPM nor a time signature; both are fixed defaults for the
-user to correct in myol. `{capo:}` is derived from ufret's `capo` attribute,
-which is the semitone offset from the song's original key: a negative offset
-becomes a positive `{capo:}` value (`capo="-2"` &#8594; `{capo: 2}`), and a
-missing, zero, or positive offset omits `{capo:}` entirely.
+```chordpro
+{start_of_lines label="Verse 1"}
+[C]あい[Am]うえお[F]かきくけ[G]こ
+{end_of_lines}
+```
 
-The editor reads the imported grid as-is and derives one editable line per row
-of four measures. A bar line moved in that view rewrites the section as
-`{start_of_lines}` when it is saved.
+The extension does not decide measures. ufret exposes neither bar lines nor a
+time signature, so guessing them at extraction time produced songs with one
+chord per measure and timelines twice as long as the recording. Measures are
+chosen in the import dialog instead:
+
+- **拍子** writes `{time:}` and sets the measure length in beats (4/4, 3/4,
+  6/8, or any `N/D`).
+- **1 行あたりの小節数** sets how many measures each bar-less line becomes:
+  `auto`, 2, 4 or 8.
+- Only lines without bar lines are laid out. Lines that already carry `|` and
+  `{start_of_grid}` sections are read exactly as before, so hand-written files
+  never change shape.
+- Chords are grouped into measures at chord boundaries in reading order, so
+  each lyric fragment stays on its chord. A line with fewer chords than
+  measures repeats its last chord to fill.
+- The preview shows the resulting measure count and the duration that follows
+  from `{tempo:}` and `{time:}`, so a wrong 拍子 or measure count is visible
+  before saving.
+
+`auto` targets two chords per measure and about eight mora per measure, then
+rounds up to 2, 4 or 8: `max(ceil(chords / 2), ceil(mora / 8))`, never below 2.
+It does not try to guess the recording. If it is wrong for a song, picking 2 or
+4 in the dialog once fixes the whole import.
+
+The extension also normalizes ufret chord notation (`♯`/`♭`, `N.C.`, slash
+chords, `ø`/`½` &#8594; `m7b5`, `Δ` &#8594; `maj`) and estimates `{key:}` from
+the chord roots with a Krumhansl-style profile, weighting the first and last
+chords. `{tempo:}` is always emitted as 120 and `{time:}` as `4/4`, since ufret
+publishes neither; both can be changed in the dialog or on the edit page.
+`{capo:}` is derived from ufret's `capo` attribute, which is the semitone
+offset from the song's original key: a negative offset becomes a positive
+`{capo:}` value (`capo="-2"` &#8594; `{capo: 2}`), and a missing, zero, or
+positive offset omits `{capo:}` entirely.
+
+After import, the measures are ordinary bar lines. The line editor moves, adds
+and removes them for the exceptions, and editing a grid cell rewrites that
+section in the grid format again.

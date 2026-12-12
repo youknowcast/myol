@@ -1,4 +1,5 @@
-import { extractSongMeta } from './parser'
+import { extractSongMeta, parseBeatsPerMeasure } from './parser'
+import { layoutBarlessLines, type MeasuresPerLineSetting } from './layout'
 
 export interface ImportedChordPro {
 	content: string
@@ -8,6 +9,14 @@ export interface ImportedChordPro {
 	capo?: number
 	tempo?: number
 	time?: string
+	measureCount: number
+	durationSeconds: number
+	laidOutLines: number
+}
+
+export interface ImportOptions {
+	time?: string
+	measuresPerLine?: MeasuresPerLineSetting
 }
 
 interface SongMetaFields {
@@ -58,11 +67,23 @@ function metadataHeader(meta: SongMetaFields): string {
 	return lines.join('\n')
 }
 
+function playbackSeconds(measureCount: number, beatsPerMeasure: number, tempo?: number): number {
+	const bpm = tempo && tempo > 0 ? tempo : 120
+	return (measureCount * beatsPerMeasure * 60) / bpm
+}
+
 /**
  * 貼り付け・ファイル取り込み用に ChordPro を整える。
  * metadata directive を先頭へ寄せ、title が無ければファイル名で補う。
+ *
+ * options.time は選択した拍子で metadata を上書きし、options.measuresPerLine は
+ * 小節線を持たない行の組み直しに使う。小節線を持つ行には効かせない。
  */
-export function prepareImportedChordPro(raw: string, fileName?: string): ImportedChordPro {
+export function prepareImportedChordPro(
+	raw: string,
+	fileName?: string,
+	options: ImportOptions = {}
+): ImportedChordPro {
 	const content = normalizeChordProText(raw)
 	const parsed = extractSongMeta(content)
 	const meta: SongMetaFields = {
@@ -71,9 +92,23 @@ export function prepareImportedChordPro(raw: string, fileName?: string): Importe
 		key: parsed.key,
 		capo: parsed.capo,
 		tempo: parsed.tempo,
-		time: parsed.time
+		time: options.time?.trim() || parsed.time
 	}
+	const beatsPerMeasure = parseBeatsPerMeasure(meta.time)
 	const body = stripMetadataLines(content).replace(/\s+$/, '')
-	const preparedContent = body ? `${metadataHeader(meta)}\n\n${body}\n` : `${metadataHeader(meta)}\n`
-	return { content: preparedContent, ...meta }
+	const layout = layoutBarlessLines(body, {
+		beatsPerMeasure,
+		measuresPerLine: options.measuresPerLine ?? 'auto'
+	})
+	const laidOutBody = layout.content.replace(/\s+$/, '')
+	const preparedContent = laidOutBody
+		? `${metadataHeader(meta)}\n\n${laidOutBody}\n`
+		: `${metadataHeader(meta)}\n`
+	return {
+		content: preparedContent,
+		...meta,
+		measureCount: layout.measureCount,
+		durationSeconds: playbackSeconds(layout.measureCount, beatsPerMeasure, meta.tempo),
+		laidOutLines: layout.laidOutLines
+	}
 }

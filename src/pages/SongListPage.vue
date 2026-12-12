@@ -6,7 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import SongCard from '@/components/song/SongCard.vue'
 import SongImportModal from '@/components/song/SongImportModal.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
-import { prepareImportedChordPro } from '@/lib/chordpro/import'
+import type { ImportedChordPro } from '@/lib/chordpro/import'
 import { generateSongId } from '@/lib/songId'
 import type { Song, SongMeta } from '@/lib/chordpro/types'
 
@@ -44,11 +44,11 @@ function closeImport() {
   importError.value = null
 }
 
-async function handleImport(payload: { raw: string; fileName?: string }) {
+async function handleImport(payload: { prepared: ImportedChordPro }) {
   importing.value = true
   importError.value = null
   try {
-    const prepared = prepareImportedChordPro(payload.raw, payload.fileName)
+    const prepared = payload.prepared
     const song: Song = {
       id: generateSongId(),
       title: prepared.title,

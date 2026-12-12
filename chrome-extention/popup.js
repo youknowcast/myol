@@ -50,10 +50,11 @@ async function requestSheetWithRetry(tabId) {
   return result
 }
 
-/** 生成された ChordPro のグリッド行から、実際に変換された小節数を数える。 */
-function countMeasures(text) {
-  const gridLines = text.match(/^\|.*\|$/gm) ?? []
-  return gridLines.reduce((sum, line) => sum + (line.split('|').length - 2), 0)
+/** 生成された ChordPro の行数とセクション数を数える。小節は myol 側で決める。 */
+function countContent(text) {
+  const sections = (text.match(/\{start_of_lines/g) ?? []).length
+  const lines = text.split('\n').filter(line => line && !line.startsWith('{')).length
+  return { sections, lines }
 }
 
 async function load() {
@@ -84,13 +85,14 @@ async function load() {
   const header = `${sheet.title || '(無題)'} / ${sheet.artist || '(不明)'}`
 
   // convertSheetToChordPro はコードが 1 つも無いとメタデータ行だけを返す
-  // ({start_of_grid} が無い)。行数だけでは判定できないので、実際の変換結果を見る。
-  if (!chordPro.includes('{start_of_grid')) {
+  // ({start_of_lines} が無い)。行数だけでは判定できないので、実際の変換結果を見る。
+  if (!chordPro.includes('{start_of_lines')) {
     setStatus(`${header}\nコードが見つからなかったため変換できませんでした。`)
     return
   }
 
-  setStatus(`${header}\n${countMeasures(chordPro)} 小節を変換しました。`)
+  const content = countContent(chordPro)
+  setStatus(`${header}\n${content.lines} 行・${content.sections} セクションを変換しました。\n小節は myol の取り込み時に決まります。`)
 
   downloadButton.disabled = false
   copyButton.disabled = false
